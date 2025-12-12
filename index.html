@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鹿場國小抽獎機 (雲端版)</title>
+    
+    <!-- 外部資源庫 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- Firebase Compat SDK (解決本機 file:// 執行問題) -->
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
+
+    <!-- Tailwind 設定 -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        christmas: {
+                            red: '#D42426',
+                            green: '#165B33',
+                            gold: '#F8B229',
+                            cream: '#F8F5F2',
+                            dark: '#0A2F1F'
+                        }
+                    },
+                    fontFamily: {
+                        sans: ['Noto Sans TC', 'Inter', 'sans-serif'],
+                    },
+                    keyframes: {
+                        shimmer: { '100%': { transform: 'translateX(100%)' } },
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-10px)' },
+                        },
+                        'blink-light': {
+                            '0%, 100%': { opacity: 0.4 },
+                            '50%': { opacity: 1 },
+                        },
+                        fadeIn: {
+                            '0%': { opacity: 0 },
+                            '100%': { opacity: 1 },
+                        }
+                    },
+                    animation: {
+                        shimmer: 'shimmer 1.5s infinite',
+                        float: 'float 4s ease-in-out infinite',
+                        'blink-light': 'blink-light 1.5s ease-in-out infinite',
+                        fadeIn: 'fadeIn 0.3s ease-out',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #165B33;
+            background-image: 
+                radial-gradient(circle at 10% 20%, rgba(212, 36, 38, 0.2) 0%, transparent 20%),
+                radial-gradient(circle at 90% 80%, rgba(248, 178, 41, 0.2) 0%, transparent 20%),
+                linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)),
+                url('merry5.jpg');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }
+
+        .glass-panel {
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        .perspective-1000 { perspective: 1000px; }
+        .transform-style-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+        
+        .winner-card {
+            transition: transform 0.8s cubic-bezier(0.34, 1.56, 0.64, 1); 
+            transform-style: preserve-3d;
+            position: relative;
+            width: 100%;
+            height: 100%;
+            z-index: 20;
+        }
+        
+        .winner-card.is-flipped {
+            transform: rotateY(180deg);
+        }
+
+        @keyframes spin-y {
+            0% { transform: rotateY(0deg); }
+            100% { transform: rotateY(360deg); }
+        }
+        .animate-spin-y {
+            animation: spin-y 0.6s linear infinite; 
+        }
+
+        /* 聖誕老公公 3D 繞圈飛行動畫 */
+        @keyframes santa-orbit-3d {
+            0% {
+                transform: translate(-50%, -50%) translateX(0px) translateY(-250px) scale(0.4);
+                opacity: 0.4;
+                z-index: 10; 
+            }
+            25% {
+                transform: translate(-50%, -50%) translateX(300px) translateY(0px) scale(0.7);
+                opacity: 0.7;
+                z-index: 10;
+            }
+            50% {
+                transform: translate(-50%, -50%) translateX(0px) translateY(150px) scale(1.5);
+                opacity: 1;
+                z-index: 40; 
+            }
+            75% {
+                transform: translate(-50%, -50%) translateX(-300px) translateY(0px) scale(0.7);
+                opacity: 0.7;
+                z-index: 10;
+            }
+            100% {
+                transform: translate(-50%, -50%) translateX(0px) translateY(-250px) scale(0.4);
+                opacity: 0.4;
+                z-index: 10;
+            }
+        }
+
+        .animate-santa-orbit {
+            display: block !important;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            animation: santa-orbit-3d 2s linear infinite;
+            pointer-events: none;
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            border-radius: 1.5rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .card-front {
+            background: linear-gradient(135deg, #D42426 0%, #8B0000 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid #F8B229;
+        }
+
+        .card-back {
+            background: #fff;
+            transform: rotateY(180deg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid #165B33;
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
+        
+        @keyframes snow {
+            0% { transform: translateY(-10px) rotate(0deg); opacity: 0; }
+            20% { opacity: 1; }
+            100% { transform: translateY(100vh) rotate(360deg); opacity: 0.5; }
+        }
+        
+        .snowflake {
+            position: fixed;
+            color: white;
+            opacity: 0.3;
+            animation: snow linear infinite;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* 音樂播放中動畫 */
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 5px rgba(248, 178, 41, 0.5); }
+            50% { box-shadow: 0 0 15px rgba(248, 178, 41, 0.9); }
+        }
+        .music-playing {
+            animation: pulse-glow 2s infinite;
+            border-color: #F8B229 !important;
+            color: #F8B229 !important;
+        }
+
+        /* 聖誕樹燈光效果 */
+        .christmas-tree-lights {
+            position: relative;
+            display: inline-block;
+        }
+        
+        /* 分頁按鈕樣式 */
+        .tab-btn {
+            @apply flex-1 py-2 text-center text-sm font-bold transition-colors duration-200 relative;
+        }
+        .tab-btn.active {
+            @apply text-christmas-gold;
+        }
+        .tab-btn.active::after {
+            content: '';
+            @apply absolute bottom-0 left-0 w-full h-0.5 bg-christmas-gold shadow-[0_0_8px_rgba(248,178,41,0.8)];
+        }
+        .tab-btn:not(.active) {
+            @apply text-gray-400 hover:text-white hover:bg-white/5;
+        }
+
+        /* --- 聖誕燈串特效 --- */
+        .light-rope {
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            position: relative;
+            z-index: 40;
+            margin: -15px 0 -10px 0; 
+            padding: 0;
+            pointer-events: none;
+            width: 100%;
+            height: 40px;
+        }
+        .light-rope li {
+            position: relative;
+            animation-fill-mode: both;
+            animation-iteration-count: infinite;
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: inline-block;
+            width: 12px;
+            height: 28px;
+            border-radius: 50%;
+            margin: 20px;
+            background: #D42426;
+            box-shadow: 0px 4.66667px 24px 3px #D42426;
+            animation-name: flash-1;
+            animation-duration: 2s;
+        }
+        .light-rope li:nth-child(2n+1) { background: #165B33; box-shadow: 0px 4.66667px 24px 3px #165B33; animation-name: flash-2; animation-duration: 0.4s; }
+        .light-rope li:nth-child(4n+2) { background: #F8B229; box-shadow: 0px 4.66667px 24px 3px #F8B229; animation-name: flash-3; animation-duration: 1.1s; }
+        .light-rope li:nth-child(3n+1) { background: #00ffff; box-shadow: 0px 4.66667px 24px 3px #00ffff; animation-name: flash-4; animation-duration: 1.4s; }
+        .light-rope li:before { content: ""; position: absolute; background: #222; width: 10px; height: 9.33333px; border-radius: 3px; top: -4.66667px; left: 1px; }
+        .light-rope li:after { content: ""; top: -14px; left: 9px; position: absolute; width: 52px; height: 18.66667px; border-bottom: solid #222 2px; border-radius: 50%; }
+        .light-rope li:last-child:after { content: none; }
+        .light-rope li:first-child { margin-left: -40px; }
+        @keyframes flash-1 { 0%, 100% { background: #D42426; box-shadow: 0px 4.66667px 24px 3px #D42426; } 50% { background: rgba(212, 36, 38, 0.4); box-shadow: 0px 4.66667px 24px 3px rgba(212, 36, 38, 0.2); } }
+        @keyframes flash-2 { 0%, 100% { background: #165B33; box-shadow: 0px 4.66667px 24px 3px #165B33; } 50% { background: rgba(22, 91, 51, 0.4); box-shadow: 0px 4.66667px 24px 3px rgba(22, 91, 51, 0.2); } }
+        @keyframes flash-3 { 0%, 100% { background: #F8B229; box-shadow: 0px 4.66667px 24px 3px #F8B229; } 50% { background: rgba(248, 178, 41, 0.4); box-shadow: 0px 4.66667px 24px 3px rgba(248, 178, 41, 0.2); } }
+        @keyframes flash-4 { 0%, 100% { background: #00ffff; box-shadow: 0px 4.66667px 24px 3px #00ffff; } 50% { background: rgba(0, 255, 255, 0.4); box-shadow: 0px 4.66667px 24px 3px rgba(0, 255, 255, 0.2); } }
+    </style>
+</head>
+<body class="min-h-screen w-full overflow-y-auto overflow-x-hidden text-white flex flex-col">
+
+    <!-- 背景音樂 -->
+    <audio id="bg-music" loop>
+        <source src="merry.mp3" type="audio/mpeg">
+        您的瀏覽器不支援音訊播放。
+    </audio>
+
+    <!-- 頂部標題列 -->
+    <header class="sticky top-0 h-24 flex-none w-full bg-gradient-to-r from-christmas-red/90 via-christmas-green/80 to-christmas-red/90 backdrop-blur-md border-b-4 border-christmas-gold z-50 shadow-lg relative transition-transform duration-500">
+        <div class="absolute left-6 top-1/2 -translate-y-1/2 flex items-center gap-4 z-20">
+            <div id="christmas-tree-container" class="relative h-32 w-32 flex items-center justify-center">
+                <img src="luchanglo.png">
+            </div>
+            <div id="christmas-tree-container" class="relative h-32 w-32 flex items-center justify-center">
+                <img src="tree.png" alt="Christmas Tree" class="h-full w-full object-contain drop-shadow-lg animate-blink-light" onerror="this.style.display='none'">
+            </div>
+<div id="christmas-tree-container" class="relative h-32 w-48 flex ">
+                <img src="luchang.png">
+            </div>      
+          </div>
+        <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center z-10 w-full pointer-events-none">
+         
+         <h1 class="text-3xl font-bold tracking-wider text-white drop-shadow-md leading-tight inline-block whitespace-nowrap" style="text-shadow: 2px 2px 4px rgba(0,0,0,0.5);">聖誕抽獎機</h1>
+         
+<div class="text-xs text-christmas-gold tracking-widest uppercase font-bold" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.8);">Christmas Edition <span class="text-[10px] text-green-300 ml-2 bg-black/20 px-2 py-0.5 rounded-full"><i class="fa-solid fa-cloud"></i> 雲端版</span></div>
+        </div>
+        <div class="absolute right-6 top-1/2 -translate-y-1/2 flex items-center gap-3 z-20">
+            <img src="merry2.png" alt="Santa" class="h-32 object-contain mr-2 hidden md:block animate-float drop-shadow-lg" onerror="this.src='https://i.ibb.co/L8y2w5N/santa-sleigh.png'">
+            <button onclick="AppController.toggleMusic()" id="btn-music" class="px-3 py-1.5 rounded-lg hover:bg-white/10 transition flex items-center gap-2 text-sm bg-white/5 border border-white/10" title="播放/暫停背景音樂">
+                <i class="fa-solid fa-music"></i> 音樂
+            </button>
+            <button onclick="AppController.togglePresentationMode()" class="px-3 py-1.5 rounded-lg hover:bg-white/10 transition flex items-center gap-2 text-sm bg-white/5 border border-white/10 hover:text-christmas-gold hover:border-christmas-gold/50" title="開啟投影專用模式">
+                <i class="fa-solid fa-expand"></i> 投影模式
+            </button>
+            <button onclick="AppController.toggleSettings()" class="p-2 hover:bg-white/10 rounded-full transition" title="設定">
+                <i class="fa-solid fa-gear text-gray-300"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- 聖誕燈串 -->
+    <ul class="light-rope">
+        <li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+        <li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+        <li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+        <li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li><li></li>
+    </ul>
+
+    <!-- 主要內容區 -->
+    <main class="flex-1 w-full max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 relative z-10 transition-all duration-500">
+        
+        <!-- 左欄：列表池 -->
+        <aside class="lg:col-span-3 flex flex-col gap-4 h-[600px] lg:h-[calc(100vh-8rem)] transition-all duration-500 opacity-100">
+            <div class="glass-panel flex-1 flex flex-col rounded-2xl overflow-hidden shadow-xl">
+                <div class="flex border-b border-white/10 bg-black/20">
+                    <button onclick="AppController.switchTab('prize')" id="tab-prize" class="tab-btn active">
+                        <i class="fa-solid fa-gift mr-1"></i> 獎品列表
+                    </button>
+                    <button onclick="AppController.switchTab('task')" id="tab-task" class="tab-btn">
+                        <i class="fa-solid fa-list-check mr-1"></i> 任務列表
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4 space-y-3 relative">
+                    <div id="prize-list-container">
+                        <div class="flex justify-between items-center mb-2 text-xs text-gray-400">
+                            <span>剩餘獎品</span>
+                            <span class="bg-christmas-red text-white px-2 py-0.5 rounded-full" id="prize-count">0</span>
+                        </div>
+                        <div id="prize-list" class="space-y-2"></div>
+                    </div>
+                    <div id="task-list-container" class="hidden">
+                        <div class="flex justify-between items-center mb-2 text-xs text-gray-400">
+                            <span>可選任務池</span>
+                            <span class="bg-blue-600 text-white px-2 py-0.5 rounded-full" id="task-count">0</span>
+                        </div>
+                        <div id="task-list" class="space-y-2"></div>
+                    </div>
+                </div>
+                <div class="p-4 border-t border-white/10 bg-black/20">
+                    <button id="btn-manage" onclick="AppController.openActiveManagement()" class="w-full py-3 bg-christmas-green hover:bg-green-700 rounded-xl text-sm transition shadow-lg font-medium flex items-center justify-center gap-2 border border-white/10">
+                        <i class="fa-solid fa-pen-to-square"></i> <span id="btn-manage-text">管理獎項</span>
+                    </button>
+                </div>
+            </div>
+            <button onclick="AppController.toggleParticipantsModal()" class="glass-panel p-4 rounded-2xl flex items-center justify-between hover:bg-white/10 transition group cursor-pointer flex-none">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-blue-600/30 flex items-center justify-center group-hover:bg-blue-600 transition">
+                        <i class="fa-solid fa-users text-blue-200"></i>
+                    </div>
+                    <div class="text-left">
+                        <div class="text-sm font-bold text-gray-200">管理名單</div>
+                        <div class="text-xs text-gray-400">目前人數: <span id="participant-count-badge">0</span></div>
+                    </div>
+                </div>
+                <i class="fa-solid fa-chevron-right text-gray-500 group-hover:text-white transition"></i>
+            </button>
+        </aside>
+
+        <!-- 中欄：抽獎舞台 -->
+        <section class="lg:col-span-6 flex flex-col items-center justify-center relative min-h-[600px] lg:min-h-0 transition-all duration-500">
+            <div id="display-random" class="absolute top-4 text-center animate-pulse z-20 hidden">
+                <div class="text-christmas-gold text-sm font-medium tracking-[0.3em] uppercase mb-2">Random <span id="mode-label">Prize</span></div>
+                <h2 class="text-4xl md:text-5xl font-black text-white drop-shadow-[0_4px_4px_rgba(0,0,0,0.5)]">
+                    <i class="fa-solid fa-question-circle mr-2"></i>隨機抽出
+                </h2>
+            </div>
+            <div id="display-custom" class="absolute top-4 text-center relative group z-20">
+                <div class="text-christmas-gold text-sm font-medium tracking-[0.3em] uppercase mb-2">Target <span id="mode-label-custom">Prize</span></div>
+                <div class="relative inline-block">
+                    <select id="custom-prize-select" onchange="AppController.selectCustomPrize(this.value)" class="appearance-none bg-transparent text-3xl md:text-4xl font-black text-white text-center cursor-pointer border-b-2 border-white/30 hover:border-christmas-gold focus:border-christmas-gold outline-none py-1 pr-8 transition-all w-full max-w-md text-ellipsis">
+                    </select>
+                    <div class="absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-white/50 group-hover:text-christmas-gold transition">
+                        <i class="fa-solid fa-caret-down"></i>
+                    </div>
+                </div>
+            </div>
+            
+            <img id="flying-santa" src="merry2.png" alt="Flying Santa" class="hidden w-40 h-auto z-50" onerror="this.src='https://i.ibb.co/L8y2w5N/santa-sleigh.png'">
+
+            <div class="relative w-full max-w-[480px] aspect-[3/4] perspective-1000 z-10 mt-16 transition-all duration-500" id="card-container">
+                <div class="winner-card w-full h-full cursor-pointer" onclick="if(!LotteryModel.isDrawing && this.classList.contains('is-flipped')) this.classList.remove('is-flipped')">
+                    <div class="card-face card-front flex flex-col gap-6">
+                        <div class="absolute inset-0 opacity-20 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+PGNpcmNsZSBjeD0iMiIgY3k9IjIiIHI9IjEiIGZpbGw9IiNmZmYiLz48L3N2Zz4=')]"></div>
+                        <div id="card-front-content" class="flex flex-col items-center gap-6 transition-opacity duration-200">
+                            <div class="w-40 h-40 bg-gradient-to-br from-yellow-300 to-yellow-600 rounded-full flex items-center justify-center shadow-[0_10px_20px_rgba(0,0,0,0.3)] border-4 border-yellow-200 transform group-hover:scale-110 transition">
+                                <i class="fa-solid fa-gift text-7xl text-red-700 drop-shadow-md" id="card-icon"></i>
+                            </div>
+                            <div class="text-3xl font-bold text-yellow-100 drop-shadow-md tracking-widest mt-4 text-center px-4" id="card-text">點擊抽獎</div>
+                        </div>
+                    </div>
+                    <div class="card-face card-back p-8">
+                        <div class="absolute top-0 left-0 w-full h-2 bg-christmas-red"></div>
+                        <div class="absolute bottom-0 left-0 w-full h-2 bg-christmas-green"></div>
+                        <div class="absolute top-6 right-6">
+                             <i class="fa-solid fa-holly-berry text-4xl text-red-600 drop-shadow-sm"></i>
+                        </div>
+                        <div class="text-center w-full flex flex-col items-center justify-center h-full pt-4">
+                            <div class="text-gray-500 text-3xl font-medium mb-1 uppercase tracking-widest">恭禧中獎</div>
+                            <div class="text-christmas-green font-bold text-3xl mb-2 line-clamp-1 px-2" id="card-prize-name">---</div>
+                            <div class="relative py-2 my-1">
+                                <h3 id="winner-name" class="text-6xl font-black text-gray-900 leading-none break-keep drop-shadow-sm z-10 relative">---</h3>
+                            </div>
+                            <div class="inline-block px-3 py-0.5 bg-gray-100 rounded-full text-gray-600 font-mono text-lg mb-4 border border-gray-200">
+                                <span id="winner-id">---</span>
+                            </div>
+                            <div class="w-full px-6 mt-2 pt-3 border-t border-dashed border-gray-300 animate-[fadeIn_1s_ease-out_0.5s_both]">
+                                <div class="text-christmas-red text-3xl font-bold uppercase tracking-widest mb-1 flex items-center justify-center gap-1">
+                                    <i class="fa-solid fa-fire"></i> 任務挑戰
+                                </div>
+                                <div id="card-task-name" class="text-3xl font-bold text-gray-800 leading-tight">---</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="absolute bottom-0 w-full flex justify-center pb-8 z-50 transition-all duration-500" id="draw-btn-container">
+                <button id="btn-draw" onclick="AppController.draw()" class="group relative px-10 py-4 bg-christmas-red text-white rounded-full font-bold text-2xl shadow-[0_10px_20px_rgba(212,36,38,0.4)] hover:shadow-[0_15px_30px_rgba(212,36,38,0.6)] transform hover:-translate-y-1 transition active:translate-y-0 active:shadow-sm disabled:opacity-50 disabled:cursor-not-allowed border border-white/20 overflow-hidden cursor-pointer">
+                    <span class="relative z-10 flex items-center gap-3">
+                        <i class="fa-solid fa-ticket"></i>
+                        <span>開始抽獎</span>
+                    </span>
+                    <div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]"></div>
+                </button>
+            </div>
+        </section>
+
+        <!-- 右欄：中獎名單 -->
+        <aside class="lg:col-span-3 h-[600px] lg:h-[calc(100vh-8rem)] transition-all duration-500 opacity-100">
+            <div class="glass-panel h-full flex flex-col rounded-2xl overflow-hidden shadow-xl">
+                <div class="p-4 border-b border-white/10 flex justify-between items-center bg-gradient-to-l from-white/5 to-transparent">
+                    <h2 class="font-bold text-lg flex items-center gap-2 text-red-300">
+                        <i class="fa-solid fa-trophy"></i> 中獎名單
+                    </h2>
+                    <button onclick="AppController.exportWinners()" class="text-xs bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-md transition border border-white/10 flex items-center gap-1">
+                        <i class="fa-solid fa-download"></i> 匯出
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4 space-y-3 scroll-smooth" id="winner-list">
+                    <!-- 中獎名單由 JS 生成 -->
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- 退出投影模式按鈕 -->
+    <button id="btn-exit-presentation" onclick="AppController.togglePresentationMode()" class="fixed top-6 right-6 z-[100] px-4 py-2 bg-black/60 hover:bg-black/80 text-white rounded-full backdrop-blur-md border border-white/20 shadow-xl hidden transition-all hover:scale-105 group">
+        <i class="fa-solid fa-compress mr-2 group-hover:rotate-180 transition-transform"></i> 退出投影
+    </button>
+
+    <!-- 自訂確認視窗 -->
+    <div id="modal-confirm" class="fixed inset-0 bg-black/90 backdrop-blur-sm z-[60] hidden items-center justify-center transition-opacity opacity-0 duration-300">
+        <div class="bg-gray-900 border border-white/10 w-80 rounded-2xl shadow-2xl p-6 transform scale-95 transition-transform duration-300">
+            <div class="text-center mb-6">
+                <div class="w-12 h-12 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i class="fa-solid fa-question text-yellow-500 text-xl"></i>
+                </div>
+                <h3 class="text-lg font-bold text-white mb-2">確認操作</h3>
+                <p id="confirm-message" class="text-gray-400 text-sm">您確定要執行此操作嗎？</p>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="AppController.closeConfirm(false)" class="flex-1 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition">取消</button>
+                <button onclick="AppController.closeConfirm(true)" class="flex-1 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg transition font-bold">確定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自訂訊息視窗 -->
+    <div id="modal-alert" class="fixed inset-0 bg-black/90 backdrop-blur-sm z-[60] hidden items-center justify-center transition-opacity opacity-0 duration-300">
+        <div class="bg-gray-900 border border-white/10 w-80 rounded-2xl shadow-2xl p-6 transform scale-95 transition-transform duration-300">
+             <div class="text-center mb-6">
+                <div class="w-12 h-12 bg-blue-500/20 rounded-full flex items-center justify-center mx-auto mb-4" id="alert-icon-container">
+                    <i class="fa-solid fa-info text-blue-400 text-xl" id="alert-icon"></i>
+                </div>
+                <h3 class="text-lg font-bold text-white mb-2" id="alert-title">提示</h3>
+                <p id="alert-message" class="text-gray-400 text-sm">訊息內容</p>
+            </div>
+            <button onclick="AppController.closeAlert()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition font-bold">知道了</button>
+        </div>
+    </div>
+
+    <!-- 連線狀態指示器 (新增) -->
+    <div id="connection-status" class="fixed bottom-4 left-4 z-[100] px-3 py-1.5 rounded-full text-xs font-bold bg-gray-800 text-gray-400 border border-gray-700 shadow-lg flex items-center gap-2 opacity-80 hover:opacity-100 transition">
+        <div class="w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></div>
+        <span>初始化中...</span>
+    </div>
+
+    <!-- 彈出視窗：參與者管理 -->
+    <div id="modal-participants" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center transition-opacity opacity-0 duration-300">
+        <div class="bg-gray-900 border border-white/10 w-[700px] max-h-[80vh] rounded-2xl shadow-2xl flex flex-col transform scale-95 transition-transform duration-300" id="modal-participants-content">
+            <div class="p-5 border-b border-white/10 flex justify-between items-center bg-white/5 rounded-t-2xl">
+                <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-users text-blue-400"></i> 參與者名單管理
+                </h3>
+                <button onclick="AppController.toggleParticipantsModal()" class="text-gray-400 hover:text-white w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 flex-1 overflow-hidden flex flex-col">
+                <div class="bg-white/5 p-4 rounded-xl mb-4 border border-white/10">
+                    <div class="text-xs text-gray-400 mb-2 font-bold uppercase tracking-wider">手動新增</div>
+                    <div class="flex gap-2 mb-3">
+                        <input type="text" id="new-participant-id" placeholder="班級" class="w-24 bg-black/30 border border-white/20 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition">
+                        <input type="text" id="new-participant-name" placeholder="姓名" class="flex-1 bg-black/30 border border-white/20 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 transition">
+                        <input type="number" id="new-participant-tickets" placeholder="摸彩卷" value="1" min="1" class="w-20 bg-black/30 border border-white/20 rounded-lg px-2 py-2 text-white text-center placeholder-gray-500 focus:outline-none focus:border-blue-500 transition">
+                        <button onclick="AppController.addParticipantFromModal()" class="px-3 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-500 transition flex items-center gap-1 shadow-lg">
+                            <i class="fa-solid fa-plus"></i> 新增
+                        </button>
+                    </div>
+                    <div class="border-t border-white/10 pt-3 flex justify-between items-center">
+                         <div class="text-xs text-gray-500">或批次操作：</div>
+                         <div class="flex gap-2">
+                             <button onclick="document.getElementById('file-input').click()" class="text-xs bg-green-700/80 hover:bg-green-600 text-white px-3 py-1.5 rounded transition">
+                                <i class="fa-solid fa-file-excel mr-1"></i> 匯入 Excel
+                            </button>
+                            <button onclick="AppController.clearParticipants()" class="text-xs bg-red-600/80 hover:bg-red-600 text-white px-3 py-1.5 rounded transition">
+                                <i class="fa-solid fa-trash-can mr-1"></i> 全部清空
+                            </button>
+                         </div>
+                         <input type="file" id="file-input" class="hidden" accept=".xlsx,.csv,.txt" onchange="AppController.handleFileUpload(this)">
+                    </div>
+                </div>
+                <div class="bg-black/30 rounded-xl border border-white/5 flex-1 overflow-hidden flex flex-col">
+                    <div class="p-3 border-b border-white/5 text-xs text-gray-400 flex justify-between px-4 bg-black/20">
+                        <span class="w-20">班級</span>
+                        <span class="flex-1 pl-2">姓名</span>
+                        <span class="w-16 text-center">摸彩卷</span>
+                        <span class="w-10 text-center">操作</span>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-2 space-y-1" id="participant-list"></div>
+                </div>
+                 <div class="flex justify-between items-center mt-3 text-xs text-gray-500">
+                    <span><i class="fa-solid fa-circle-info mr-1"></i> Excel: 1.班級 2.姓名 3.摸彩卷數(選填)</span>
+                    <span>共 <span id="modal-participant-count">0</span> 人</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 彈出視窗：獎項/任務管理 -->
+    <div id="modal-prizes" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center transition-opacity opacity-0 duration-300">
+        <div class="bg-gray-900 border border-white/10 w-[650px] max-h-[80vh] rounded-2xl shadow-2xl flex flex-col transform scale-95 transition-transform duration-300" id="modal-prizes-content">
+            <div class="p-5 border-b border-white/10 flex justify-between items-center bg-gradient-to-r from-green-900/40 to-transparent rounded-t-2xl">
+                <h3 class="text-xl font-bold text-white flex items-center gap-2" id="manage-modal-title">
+                    <i class="fa-solid fa-gift text-christmas-gold"></i> 獎項管理系統
+                </h3>
+                <button onclick="AppController.togglePrizesModal()" class="text-gray-400 hover:text-white w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            <div class="p-5 flex-1 overflow-hidden flex flex-col">
+                <div class="bg-white/5 p-4 rounded-xl mb-4 border border-white/10">
+                    <div class="text-xs text-gray-400 mb-2 font-bold uppercase tracking-wider">手動新增</div>
+                    <div class="flex gap-3 mb-3">
+                        <input type="text" id="new-prize-name" placeholder="名稱 (例如：頭獎 IPad)" class="flex-[2] bg-black/30 border border-white/20 rounded-lg px-3 py-2 text-white placeholder-gray-500 focus:outline-none focus:border-christmas-gold transition">
+                        <input type="number" id="new-prize-count" placeholder="數量" min="1" value="1" class="w-24 bg-black/30 border border-white/20 rounded-lg px-3 py-2 text-white text-center focus:outline-none focus:border-christmas-gold transition">
+                        <button onclick="AppController.addPrizeFromModal()" class="px-4 py-2 bg-christmas-gold text-yellow-900 font-bold rounded-lg hover:bg-yellow-400 transition flex items-center gap-1">
+                            <i class="fa-solid fa-plus"></i> 新增
+                        </button>
+                    </div>
+                    <div class="border-t border-white/10 pt-3 flex justify-between items-center">
+                         <div class="text-xs text-gray-500">或批次操作：</div>
+                         <div class="flex gap-2">
+                            <button onclick="document.getElementById('prize-file-input').click()" class="text-xs bg-blue-600/80 hover:bg-blue-600 text-white px-3 py-1.5 rounded transition">
+                                <i class="fa-solid fa-file-excel mr-1"></i> 匯入 Excel
+                            </button>
+                            <button onclick="AppController.clearPrizes()" class="text-xs bg-red-600/80 hover:bg-red-600 text-white px-3 py-1.5 rounded transition">
+                                <i class="fa-solid fa-trash-can mr-1"></i> 全部清空
+                            </button>
+                         </div>
+                         <input type="file" id="prize-file-input" class="hidden" accept=".xlsx,.csv" onchange="AppController.handlePrizeFileUpload(this)">
+                    </div>
+                </div>
+                <div class="bg-black/30 rounded-xl border border-white/5 flex-1 overflow-hidden flex flex-col">
+                    <div class="p-3 border-b border-white/5 text-xs text-gray-400 flex justify-between px-4 bg-black/20">
+                        <span class="flex-[2]">名稱 (點擊可修改)</span>
+                        <span class="w-24 text-center">數量</span>
+                        <span class="w-10 text-center">操作</span>
+                    </div>
+                    <div class="flex-1 overflow-y-auto p-2 space-y-1" id="prize-management-list"></div>
+                </div>
+                <p class="text-xs text-gray-500 mt-3 text-center">
+                    <i class="fa-solid fa-circle-info mr-1"></i> Excel 格式：第一欄為名稱，第二欄為數量
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 彈出視窗：設定 -->
+    <div id="modal-settings" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center">
+        <div class="bg-gray-900 border border-white/10 p-6 rounded-2xl w-96 shadow-2xl">
+            <h3 class="text-xl font-bold mb-4 text-white border-b border-white/10 pb-2">系統設定</h3>
+            <div class="space-y-3 border-b border-white/10 pb-4 mb-4">
+                <div class="text-sm text-gray-400">抽獎模式 (此設定會同步至雲端)</div>
+                <div class="flex gap-4">
+                    <label class="flex items-center cursor-pointer group">
+                        <input type="radio" name="drawMode" value="random" class="w-5 h-5 text-christmas-red focus:ring-christmas-red bg-gray-700 border-gray-600" checked onchange="AppController.setDrawMode(this.value)">
+                        <span class="text-white ml-2 group-hover:text-christmas-gold transition">隨機</span>
+                    </label>
+                    <label class="flex items-center cursor-pointer group">
+                        <input type="radio" name="drawMode" value="custom" class="w-5 h-5 text-christmas-red focus:ring-christmas-red bg-gray-700 border-gray-600" onchange="AppController.setDrawMode(this.value)">
+                        <span class="text-white ml-2 group-hover:text-christmas-gold transition">指定</span>
+                    </label>
+                </div>
+                <div id="settings-custom-prize-container" class="hidden mt-2 pl-1 border-l-2 border-christmas-gold/50 animate-[fadeIn_0.3s_ease-out]">
+                    <label class="text-xs text-gray-500 block mb-1">選擇要抽出的獎項：</label>
+                    <select id="settings-prize-select" onchange="AppController.selectCustomPrize(this.value)" class="w-full bg-black/30 border border-white/20 rounded-lg px-3 py-2 text-white text-sm focus:border-christmas-gold outline-none transition"></select>
+                </div>
+            </div>
+
+            <!-- 新增背景音樂上傳 -->
+            <div class="border-b border-white/10 pb-4 mb-4">
+                <div class="text-sm text-gray-400 mb-2">背景音樂</div>
+                <div class="flex gap-2 items-center">
+                    <button onclick="document.getElementById('bg-music-input').click()" class="flex-1 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded-lg text-white text-sm transition flex items-center justify-center gap-2 overflow-hidden">
+                        <i class="fa-solid fa-upload"></i> <span id="bg-music-label" class="truncate">上傳音樂 (MP3)</span>
+                    </button>
+                    <button onclick="AppController.resetBgMusic()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded-lg text-gray-400 hover:text-white text-sm transition" title="重置為預設">
+                        <i class="fa-solid fa-rotate-left"></i>
+                    </button>
+                    <input type="file" id="bg-music-input" accept="audio/*" class="hidden" onchange="AppController.handleBgMusicUpload(this)">
+                </div>
+            </div>
+
+            <!-- 中獎音效上傳 -->
+            <div class="border-b border-white/10 pb-4 mb-4">
+                <div class="text-sm text-gray-400 mb-2">中獎音效</div>
+                <div class="flex gap-2 items-center">
+                    <button onclick="document.getElementById('win-sound-input').click()" class="flex-1 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded-lg text-white text-sm transition flex items-center justify-center gap-2 overflow-hidden">
+                        <i class="fa-solid fa-upload"></i> <span id="win-sound-label" class="truncate">上傳音效 (MP3/WAV)</span>
+                    </button>
+                    <button onclick="AppController.resetWinSound()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded-lg text-gray-400 hover:text-white text-sm transition" title="重置為預設">
+                        <i class="fa-solid fa-rotate-left"></i>
+                    </button>
+                    <input type="file" id="win-sound-input" accept="audio/*" class="hidden" onchange="AppController.handleWinSoundUpload(this)">
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <label class="flex items-center justify-between cursor-pointer hover:bg-white/5 p-2 rounded-lg transition">
+                    <span class="text-gray-300">音效開關</span>
+                    <input type="checkbox" id="setting-sound" class="w-5 h-5 rounded text-christmas-red focus:ring-christmas-red bg-gray-700 border-gray-600" checked>
+                </label>
+                <label class="flex items-center justify-between cursor-pointer hover:bg-white/5 p-2 rounded-lg transition">
+                    <span class="text-gray-300">慶祝特效 (彩帶)</span>
+                    <input type="checkbox" id="setting-confetti" class="w-5 h-5 rounded text-christmas-red focus:ring-christmas-red bg-gray-700 border-gray-600" checked>
+                </label>
+                <label class="flex items-center justify-between cursor-pointer hover:bg-white/5 p-2 rounded-lg transition">
+                    <span class="text-gray-300">允許重複中獎 (同步至雲端)</span>
+                    <input type="checkbox" id="setting-repeat" class="w-5 h-5 rounded text-christmas-red focus:ring-christmas-red bg-gray-700 border-gray-600" onchange="AppController.setRepeat(this.checked)">
+                </label>
+                 <label class="flex items-center justify-between cursor-pointer hover:bg-white/5 p-2 rounded-lg transition">
+                    <span class="text-gray-300">動畫時長 (秒)</span>
+                    <input type="number" id="setting-duration" value="3" min="1" max="10" class="w-20 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-right text-white">
+                </label>
+            </div>
+            <div class="mt-6 flex justify-end">
+                <button onclick="AppController.toggleSettings()" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-white text-sm">關閉</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================================================
+        //  Firebase 設定區塊 (下載後請務必修改此處！)
+        // ==========================================================================
+        const userFirebaseConfig = {
+            apiKey: "AIzaSyAw4S2PpH1HVfkQpdDdKwK6Mzg6kR4CVN4",
+  authDomain: "nluchang.firebaseapp.com",
+  projectId: "nluchang",
+  storageBucket: "nluchang.firebasestorage.app",
+  messagingSenderId: "349584186482",
+  appId: "1:349584186482:web:c7fb1c0d0f26711a2076eb",
+  measurementId: "G-CD5CZ7N3TP"
+        };
+
+        // 初始化變數
+        let db, auth;
+        let useRootCollections = true;
+
+        // 連線狀態更新函式
+        function updateConnectionStatus(status, isError = false) {
+            const el = document.getElementById('connection-status');
+            if (el) {
+                el.innerHTML = `<div class="w-2 h-2 rounded-full ${isError ? 'bg-red-500' : 'bg-green-500'} ${isError ? '' : 'animate-pulse'}"></div><span>${status}</span>`;
+                if(isError) {
+                    el.classList.add('text-red-300');
+                    el.classList.remove('text-gray-400');
+                } else {
+                    el.classList.add('text-green-300');
+                    el.classList.remove('text-gray-400');
+                }
+            }
+        }
+
+        // 初始化 Firebase (Compat)
+        try {
+            if (typeof __firebase_config !== 'undefined') {
+                const config = JSON.parse(__firebase_config);
+                firebase.initializeApp(config);
+                useRootCollections = false;
+                console.log("使用預覽環境設定");
+            } else {
+                if (userFirebaseConfig.apiKey === "請在此填入您的apiKey") {
+                    throw new Error("config_missing");
+                }
+                firebase.initializeApp(userFirebaseConfig);
+                console.log("使用本機使用者設定");
+            }
+
+            auth = firebase.auth();
+            db = firebase.firestore();
+            
+        } catch (e) {
+            console.error("Firebase Init Error:", e);
+            updateConnectionStatus("設定錯誤", true);
+            
+            if (e.message === "config_missing") {
+                setTimeout(() => {
+                    window.ViewRender.showMessage(
+                        "尚未設定資料庫", 
+                        "檢測到您正在本機執行，但尚未填入 Firebase 設定。\n請使用文字編輯器開啟此 HTML 檔，並在底部的 userFirebaseConfig 處填入您的專案資訊。", 
+                        "fa-triangle-exclamation", "text-yellow-500", "bg-yellow-500/20"
+                    );
+                }, 1000);
+            }
+        }
+
+        // 資料庫路徑輔助函式
+        const getColl = (name) => {
+            if (!db) return null;
+            if (useRootCollections) {
+                return db.collection(name);
+            } else {
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                return db.collection('artifacts').doc(appId).collection('public').doc('data').collection(name);
+            }
+        };
+
+        window.createSnowflakes = function() {
+            const count = 30;
+            for(let i=0; i<count; i++) {
+                const el = document.createElement('div');
+                el.className = 'snowflake fa-solid fa-snowflake';
+                el.style.left = Math.random() * 100 + 'vw';
+                el.style.fontSize = (Math.random() * 20 + 10) + 'px';
+                el.style.animationDuration = (Math.random() * 3 + 5) + 's';
+                el.style.animationDelay = Math.random() * 5 + 's';
+                document.body.appendChild(el);
+            }
+        }
+
+        window.AudioService = {
+            synth: null,
+            bgMusic: null,
+            isPlaying: false,
+            customWinSrc: null,
+            init() {
+                this.bgMusic = document.getElementById('bg-music');
+                this.toggleMusic(true);
+                if (typeof Tone !== 'undefined') {
+                    try { this.synth = new Tone.PolySynth(Tone.Synth).toDestination(); } catch (e) { console.warn('Tone.js init failed:', e); }
+                }
+            },
+            toggleMusic(forcePlay = false) {
+                if (!this.bgMusic) return;
+                if (forcePlay || !this.isPlaying) {
+                    this.bgMusic.play().then(() => { this.isPlaying = true; this.updateButtonState(); }).catch(e => { console.warn("Autoplay prevented", e); this.isPlaying = false; this.updateButtonState(); });
+                } else {
+                    this.bgMusic.pause();
+                    this.isPlaying = false;
+                    this.updateButtonState();
+                }
+            },
+            changeBgMusic(src) {
+                if (!this.bgMusic) return;
+                this.bgMusic.src = src;
+                this.bgMusic.load();
+                if (this.isPlaying) { this.bgMusic.play().catch(e => console.warn("Autoplay prevented", e)); }
+            },
+            updateButtonState() {
+                const btn = document.getElementById('btn-music');
+                if (btn) {
+                    if (this.isPlaying) {
+                        btn.classList.add('music-playing', 'bg-white/20');
+                        btn.innerHTML = '<i class="fa-solid fa-music"></i> 播放中';
+                    } else {
+                        btn.classList.remove('music-playing', 'bg-white/20');
+                        btn.innerHTML = '<i class="fa-solid fa-music-slash"></i> 靜音';
+                    }
+                }
+            },
+            setCustomWinSound(src) { this.customWinSrc = src; },
+            duckMusic(lower) { if (this.bgMusic) this.bgMusic.volume = lower ? 0.2 : 1.0; },
+            async playDrumRoll() {
+                if (!window.LotteryModel.settings.sound || typeof Tone === 'undefined') return;
+                try { await Tone.start(); const now = Tone.now(); const memb = new Tone.MembraneSynth().toDestination(); for(let i=0; i<20; i++) { memb.triggerAttackRelease("C2", "16n", now + (i * 0.15 - (i*i*0.003))); } } catch(e) { console.error('Audio Error:', e); }
+            },
+            async playWin() {
+                if (!window.LotteryModel.settings.sound) return;
+                this.duckMusic(true);
+                let playedCustom = false;
+                if (this.customWinSrc) {
+                    try {
+                        const audio = new Audio(this.customWinSrc);
+                        audio.volume = 1.0;
+                        audio.onended = () => this.duckMusic(false);
+                        await audio.play();
+                        playedCustom = true;
+                    } catch (e) { console.error("Custom win sound play failed", e); }
+                }
+                if (!playedCustom && typeof Tone !== 'undefined') {
+                    try {
+                        await Tone.start(); const now = Tone.now();
+                        this.synth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "4n", now);
+                        this.synth.triggerAttackRelease(["F4", "A4", "C5", "F5"], "4n", now + 0.2);
+                        this.synth.triggerAttackRelease(["G4", "B4", "D5", "G5"], "2n", now + 0.4);
+                        setTimeout(() => this.duckMusic(false), 1000);
+                    } catch(e) { console.error('Audio Error:', e); this.duckMusic(false); }
+                } else if (!playedCustom) { this.duckMusic(false); }
+            }
+        };
+
+        window.LotteryModel = {
+            prizes: [],
+            tasks: [],
+            participants: [],
+            winners: [],
+            settings: { 
+                sound: true, 
+                confetti: true, 
+                duration: 3,
+                repeat: false, 
+                drawMode: 'random', 
+                selectedPrizeId: null 
+            },
+            isDrawing: false,
+            activeTab: 'prize',
+            getAvailableItems(type) {
+                const list = type === 'prize' ? this.prizes : this.tasks;
+                return list.filter(p => {
+                    if(type === 'task') return true;
+                    const used = this.winners.filter(w => w.prize === p.name && w.type === 'prize').length;
+                    return used < p.count;
+                });
+            },
+            getNextPrize() {
+                const available = this.getAvailableItems('prize');
+                if(available.length === 0) return null;
+                
+                if(this.settings.drawMode === 'custom' && this.settings.selectedPrizeId) {
+                    const target = available.find(p => p.id === this.settings.selectedPrizeId);
+                    if (target) return target;
+                }
+                
+                if(this.settings.drawMode === 'random') {
+                    const idx = Math.floor(Math.random() * available.length);
+                    return available[idx];
+                }
+                
+                return available[0];
+            },
+            getRandomTask() {
+                if(this.tasks.length === 0) return { name: '無任務' };
+                const idx = Math.floor(Math.random() * this.tasks.length);
+                return this.tasks[idx];
+            }
+        };
+
+        window.ViewRender = {
+            renderSidebarList() {
+                const isPrize = window.LotteryModel.activeTab === 'prize';
+                const listContainer = document.getElementById('prize-list'); 
+                const countEl = document.getElementById('prize-count');
+                const containerPrize = document.getElementById('prize-list-container');
+                const containerTask = document.getElementById('task-list-container');
+                
+                const tabPrize = document.getElementById('tab-prize');
+                const tabTask = document.getElementById('tab-task');
+                if(isPrize) {
+                    tabPrize.classList.add('active'); tabTask.classList.remove('active');
+                    document.getElementById('btn-manage-text').textContent = "管理獎項";
+                    containerPrize.classList.remove('hidden'); containerTask.classList.add('hidden');
+                } else {
+                    tabPrize.classList.remove('active'); tabTask.classList.add('active');
+                    document.getElementById('btn-manage-text').textContent = "管理任務";
+                    containerPrize.classList.add('hidden'); containerTask.classList.remove('hidden');
+                }
+                
+                const prizeListEl = document.getElementById('prize-list');
+                prizeListEl.innerHTML = '';
+                let totalP = 0;
+                
+                const sortedPrizes = [...window.LotteryModel.prizes].sort((a,b) => a.name.localeCompare(b.name));
+
+                sortedPrizes.forEach((p) => {
+                    const used = window.LotteryModel.winners.filter(w => w.prize === p.name && w.type === 'prize').length;
+                    const remaining = p.count - used;
+                    totalP += Math.max(0, remaining);
+                    const isDone = remaining <= 0;
+                    const el = document.createElement('div');
+                    el.className = `p-3 rounded-xl border transition-all duration-300 flex justify-between items-center group ${isDone ? 'bg-black/20 border-transparent opacity-40' : 'bg-white/10 border-white/10 hover:bg-white/20'}`;
+                    el.innerHTML = `<div class="flex-1 min-w-0 mr-2"><div class="font-bold text-white truncate ${isDone ? 'line-through' : ''}">${p.name}</div><div class="flex items-center gap-2 mt-1"><div class="h-1.5 flex-1 bg-black/30 rounded-full overflow-hidden"><div class="h-full bg-christmas-gold transition-all" style="width: ${Math.min(100, (remaining/p.count)*100)}%"></div></div><div class="text-xs text-gray-300 font-mono whitespace-nowrap">${Math.max(0, remaining)}/${p.count}</div></div></div>`;
+                    prizeListEl.appendChild(el);
+                });
+                document.getElementById('prize-count').textContent = totalP;
+                
+                const taskListEl = document.getElementById('task-list');
+                taskListEl.innerHTML = '';
+                window.LotteryModel.tasks.forEach((t) => {
+                    const el = document.createElement('div');
+                    el.className = `p-3 rounded-xl border border-white/10 bg-white/5 flex justify-between items-center`;
+                    el.innerHTML = `<div class="font-bold text-blue-200 truncate">${t.name}</div>`;
+                    taskListEl.appendChild(el);
+                });
+                document.getElementById('task-count').textContent = window.LotteryModel.tasks.length;
+            },
+            renderManagementList() {
+                const list = document.getElementById('prize-management-list');
+                list.innerHTML = '';
+                const type = window.LotteryModel.activeTab;
+                const dataList = type === 'prize' ? window.LotteryModel.prizes : window.LotteryModel.tasks;
+                
+                document.getElementById('manage-modal-title').innerHTML = type === 'prize' 
+                    ? '<i class="fa-solid fa-gift text-christmas-gold"></i> 獎項管理系統'
+                    : '<i class="fa-solid fa-list-check text-blue-400"></i> 任務管理系統';
+                
+                dataList.forEach((p) => {
+                    const el = document.createElement('div');
+                    el.className = 'flex gap-2 items-center bg-white/5 p-2 rounded border border-white/5 hover:border-white/20 transition group';
+                    el.innerHTML = `<div class="relative flex-1"><input type="text" value="${p.name}" onchange="window.app.updateItem('${type}', '${p.id}', this.value, null)" class="w-full bg-transparent border-b border-transparent hover:border-white/30 focus:border-christmas-gold focus:bg-black/20 focus:outline-none text-white px-2 py-1 transition rounded" title="點擊修改名稱"><i class="fa-solid fa-pen text-[10px] text-gray-500 absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-50 pointer-events-none"></i></div><div class="relative w-24"><input type="number" value="${p.count}" min="1" onchange="window.app.updateItem('${type}', '${p.id}', null, this.value)" class="w-full text-center bg-transparent border-b border-transparent hover:border-white/30 focus:border-christmas-gold focus:bg-black/20 focus:outline-none text-white px-2 py-1 transition rounded font-mono" title="點擊修改數量"></div><button onclick="window.app.deleteItem('${type}', '${p.id}')" class="w-8 h-8 flex items-center justify-center rounded hover:bg-red-900/50 text-gray-500 hover:text-red-400 transition" title="刪除"><i class="fa-solid fa-trash-can"></i></button>`;
+                    list.appendChild(el);
+                });
+            },
+            renderPrizeSelects() {
+                const mainSelect = document.getElementById('custom-prize-select');
+                const settingsSelect = document.getElementById('settings-prize-select');
+                const selects = [mainSelect, settingsSelect];
+                const available = window.LotteryModel.getAvailableItems('prize');
+                const currentSelectedId = window.LotteryModel.settings.selectedPrizeId;
+                
+                selects.forEach(select => {
+                    if(!select) return;
+                    select.innerHTML = '';
+                    if(available.length > 0) {
+                         available.forEach((p) => {
+                             const used = window.LotteryModel.winners.filter(w => w.prize === p.name && w.type === 'prize').length;
+                             const remaining = p.count - used;
+                             const opt = document.createElement('option');
+                             opt.value = p.id;
+                             opt.textContent = `${p.name} (餘:${remaining})`;
+                             opt.className = "text-black bg-white"; 
+                             select.appendChild(opt);
+                        });
+                        if (currentSelectedId && available.some(p => p.id === currentSelectedId)) {
+                             select.value = currentSelectedId;
+                        }
+                    } else {
+                        const opt = document.createElement('option');
+                        opt.textContent = "無剩餘項目";
+                        select.appendChild(opt);
+                    }
+                });
+            },
+            renderParticipants() {
+                const list = document.getElementById('participant-list');
+                const available = window.AppController.getAvailableParticipants();
+                document.getElementById('participant-count-badge').textContent = available.length;
+                document.getElementById('modal-participant-count').textContent = window.LotteryModel.participants.length;
+                const displayList = window.LotteryModel.participants.slice(0, 200); 
+                list.innerHTML = '';
+                displayList.forEach((p) => {
+                    const tickets = p.tickets || 1;
+                    const el = document.createElement('div');
+                    el.className = 'flex gap-2 items-center bg-white/5 p-2 rounded border border-white/5 group hover:border-white/10 transition';
+                    el.innerHTML = `<input type="text" value="${p.displayId || p.id}" readonly class="w-20 bg-transparent border-b border-transparent focus:bg-black/20 focus:outline-none text-blue-300 font-mono px-2 py-1 transition rounded text-sm cursor-not-allowed opacity-70"><input type="text" value="${p.name}" onchange="window.app.updateParticipant('${p.id}', null, this.value, null)" class="flex-1 bg-transparent border-b border-transparent hover:border-white/20 focus:border-blue-500 focus:bg-black/20 focus:outline-none text-gray-300 px-2 py-1 transition rounded text-sm"><input type="number" value="${tickets}" min="1" onchange="window.app.updateParticipant('${p.id}', null, null, this.value)" class="w-16 text-center bg-transparent border-b border-transparent hover:border-white/20 focus:border-blue-500 focus:bg-black/20 focus:outline-none text-yellow-500 font-bold px-1 py-1 transition rounded text-sm" title="摸彩卷數量"><button onclick="window.app.deleteParticipant('${p.id}')" class="w-8 h-8 flex items-center justify-center rounded hover:bg-red-900/50 text-gray-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100"><i class="fa-solid fa-times"></i></button>`;
+                    list.appendChild(el);
+                });
+                if(window.LotteryModel.participants.length > 200) {
+                    const more = document.createElement('div');
+                    more.className = "text-center text-xs text-gray-500 py-2";
+                    more.textContent = `還有 ${window.LotteryModel.participants.length - 200} 人未顯示...`;
+                    list.appendChild(more);
+                }
+            },
+            renderWinners() {
+                const list = document.getElementById('winner-list');
+                list.innerHTML = '';
+                const sortedWinners = [...window.LotteryModel.winners].sort((a,b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+                
+                sortedWinners.forEach(w => {
+                    const el = document.createElement('div');
+                    el.className = 'p-3 bg-gradient-to-br from-red-900/40 to-transparent border border-red-500/20 rounded-xl mb-2 animate-[fadeIn_0.5s_ease-out] group hover:border-red-500/40 transition';
+                    el.innerHTML = `<div class="flex justify-between items-start mb-1"><div><span class="text-[10px] uppercase tracking-wider text-yellow-500 font-bold bg-black/30 px-1.5 py-0.5 rounded mr-1">${w.prize}</span><span class="text-[10px] bg-blue-900 text-blue-200 px-1.5 py-0.5 rounded">${w.task}</span></div><button onclick="window.app.removeWinner('${w.id}')" class="text-gray-400 hover:text-red-400 opacity-60 hover:opacity-100 transition px-1" title="移除此紀錄"><i class="fa-solid fa-times"></i></button></div><div class="flex items-center gap-3"><div class="w-8 h-8 rounded-full bg-gradient-to-br from-yellow-400 to-yellow-600 flex items-center justify-center text-yellow-900 font-bold text-xs shadow-sm"><i class="fa-solid fa-trophy"></i></div><div><div class="font-bold text-white leading-tight">${w.participantName}</div><div class="text-xs text-gray-400 font-mono">${w.participantDisplayId}</div></div></div>`;
+                    list.appendChild(el);
+                });
+            },
+            updateDrawState() {
+                const prize = window.LotteryModel.getNextPrize();
+                const btn = document.getElementById('btn-draw');
+                const randomDisplay = document.getElementById('display-random');
+                const customDisplay = document.getElementById('display-custom');
+                
+                const radios = document.getElementsByName('drawMode');
+                for(const radio of radios) { 
+                    if(radio.value === window.LotteryModel.settings.drawMode) radio.checked = true; 
+                }
+                document.getElementById('setting-repeat').checked = window.LotteryModel.settings.repeat;
+                
+                const labelEl = document.getElementById('mode-label');
+                if(labelEl) labelEl.textContent = 'Prize';
+                const customLabelEl = document.getElementById('mode-label-custom');
+                if(customLabelEl) customLabelEl.textContent = 'Prize';
+
+                if(window.LotteryModel.settings.drawMode === 'random') {
+                    randomDisplay.classList.remove('hidden');
+                    customDisplay.classList.add('hidden');
+                } else {
+                    randomDisplay.classList.add('hidden');
+                    customDisplay.classList.remove('hidden');
+                    this.renderPrizeSelects();
+                }
+                
+                if (prize) {
+                    btn.disabled = false;
+                    btn.querySelector('span span').textContent = '開始抽獎';
+                    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+                } else {
+                    btn.disabled = true;
+                    btn.querySelector('span span').textContent = '獎項已全數抽出';
+                    btn.classList.add('opacity-50', 'cursor-not-allowed');
+                }
+            },
+            resetCard() { const card = document.querySelector('.winner-card'); if(card) card.classList.remove('is-flipped'); },
+            showConfirm(message, onConfirmCallback) {
+                document.getElementById('confirm-message').textContent = message;
+                const modal = document.getElementById('modal-confirm');
+                modal.classList.remove('hidden'); modal.classList.add('flex');
+                setTimeout(() => modal.classList.remove('opacity-0'), 10);
+                this.pendingConfirm = onConfirmCallback;
+            },
+            closeConfirm(confirmed) {
+                const modal = document.getElementById('modal-confirm');
+                modal.classList.add('opacity-0');
+                setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+                if (confirmed && this.pendingConfirm) { this.pendingConfirm(); }
+                this.pendingConfirm = null;
+            },
+            showMessage(title, message, iconClass='fa-info', iconColor='text-blue-400', bgClass='bg-blue-500/20') {
+                document.getElementById('alert-title').textContent = title;
+                document.getElementById('alert-message').textContent = message;
+                const icon = document.getElementById('alert-icon');
+                icon.className = `fa-solid ${iconClass} ${iconColor} text-xl`;
+                document.getElementById('alert-icon-container').className = `w-12 h-12 ${bgClass} rounded-full flex items-center justify-center mx-auto mb-4`;
+                const modal = document.getElementById('modal-alert');
+                modal.classList.remove('hidden'); modal.classList.add('flex');
+                setTimeout(() => modal.classList.remove('opacity-0'), 10);
+            },
+            closeAlert() {
+                const modal = document.getElementById('modal-alert');
+                modal.classList.add('opacity-0');
+                setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+            }
+        };
+
+        window.AppController = {
+            async init() {
+                window.LotteryModel.isDrawing = false;
+                window.createSnowflakes();
+                window.AudioService.init();
+
+                if (!auth) {
+                    console.warn("Auth not initialized due to missing config");
+                    return;
+                }
+
+                // 嘗試登入
+                updateConnectionStatus("登入中...");
+                try {
+                    const initAuth = async () => {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            try {
+                                await auth.signInWithCustomToken(__initial_auth_token);
+                            } catch (e) {
+                                console.warn("Custom token failed, falling back to anonymous", e);
+                                await auth.signInAnonymously();
+                            }
+                        } else {
+                            await auth.signInAnonymously();
+                        }
+                    };
+                    await initAuth();
+                } catch(e) {
+                    console.error("Auth Error", e);
+                    updateConnectionStatus("登入失敗", true);
+                    if (window.location.protocol === 'file:') {
+                        window.ViewRender.showMessage(
+                            "連線錯誤", 
+                            "瀏覽器可能封鎖了本地檔案的登入請求。\n建議使用 'python -m http.server' 或 VS Code Live Server 執行網頁。",
+                            "fa-server", "text-red-500", "bg-red-500/20"
+                        );
+                    } else {
+                        window.ViewRender.showMessage("登入錯誤", "無法匿名登入 Firebase，請檢查 Console。", "fa-triangle-exclamation", "text-red-500", "bg-red-500/20");
+                    }
+                }
+
+                auth.onAuthStateChanged((user) => {
+                    if (user) {
+                        updateConnectionStatus("已連線");
+                        this.initListeners();
+                    } else {
+                        // updateConnectionStatus("未登入", true);
+                    }
+                });
+
+                document.getElementById('setting-sound').onchange = (e) => window.LotteryModel.settings.sound = e.target.checked;
+                document.getElementById('setting-confetti').onchange = (e) => window.LotteryModel.settings.confetti = e.target.checked;
+                document.getElementById('setting-duration').onchange = (e) => window.LotteryModel.settings.duration = Number(e.target.value);
+            },
+            initListeners() {
+                if (!db) return;
+                
+                const handleSnapshotError = (err) => {
+                    console.error("Snapshot Error", err);
+                    if (err.code === 'permission-denied') {
+                        updateConnectionStatus("權限不足", true);
+                        window.ViewRender.showMessage("權限錯誤", "無法讀取資料庫。請確認 Firestore 規則是否設為公開測試模式 (allow read, write: if true;)。", "fa-lock", "text-red-500", "bg-red-500/20");
+                    } else {
+                        updateConnectionStatus("連線中斷", true);
+                    }
+                };
+
+                try {
+                    getColl('lottery_prizes').onSnapshot((snap) => {
+                        window.LotteryModel.prizes = snap.docs.map(d => ({id: d.id, ...d.data()}));
+                        window.ViewRender.renderSidebarList();
+                        window.ViewRender.updateDrawState();
+                    }, handleSnapshotError);
+                    getColl('lottery_tasks').onSnapshot((snap) => {
+                        window.LotteryModel.tasks = snap.docs.map(d => ({id: d.id, ...d.data()}));
+                        window.ViewRender.renderSidebarList();
+                    }, handleSnapshotError);
+                    getColl('lottery_participants').orderBy('timestamp', 'asc').onSnapshot((snap) => {
+                        window.LotteryModel.participants = snap.docs.map(d => ({id: d.id, ...d.data()}));
+                        window.ViewRender.renderParticipants();
+                        window.ViewRender.updateDrawState();
+                    }, handleSnapshotError);
+                    getColl('lottery_winners').onSnapshot((snap) => {
+                        window.LotteryModel.winners = snap.docs.map(d => ({id: d.id, ...d.data()}));
+                        window.ViewRender.renderWinners();
+                        window.ViewRender.renderSidebarList(); 
+                        window.ViewRender.updateDrawState();
+                    }, handleSnapshotError);
+                    const settingsRef = getColl('lottery_settings').doc('config');
+                    settingsRef.onSnapshot((docSnap) => {
+                        if (docSnap.exists) {
+                            const data = docSnap.data();
+                            window.LotteryModel.settings.repeat = data.repeat;
+                            window.LotteryModel.settings.drawMode = data.drawMode;
+                            window.LotteryModel.settings.selectedPrizeId = data.selectedPrizeId;
+                            window.ViewRender.updateDrawState();
+                        } else {
+                             settingsRef.set({
+                                repeat: false,
+                                drawMode: 'random',
+                                selectedPrizeId: null
+                            });
+                        }
+                    }, handleSnapshotError);
+                } catch(e) {
+                    console.error("Listener Init Error", e);
+                }
+            },
+            toggleMusic() { window.AudioService.toggleMusic(); },
+            handleBgMusicUpload(input) {
+                const file = input.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (e) => { window.AudioService.changeBgMusic(e.target.result); const label = document.getElementById('bg-music-label'); if(label) label.textContent = file.name.length > 20 ? file.name.substring(0, 20) + '...' : file.name; window.ViewRender.showMessage('成功', '背景音樂已更新！', 'fa-music', 'text-green-400', 'bg-green-500/20'); };
+                    reader.readAsDataURL(file);
+                }
+                input.value = ''; 
+            },
+            resetBgMusic() { window.AudioService.changeBgMusic('merry.mp3'); const label = document.getElementById('bg-music-label'); if(label) label.textContent = '上傳音樂 (MP3)'; window.ViewRender.showMessage('重置', '已重置為預設背景音樂'); },
+            handleWinSoundUpload(input) {
+                const file = input.files[0];
+                if (file) {
+                    const url = URL.createObjectURL(file);
+                    window.AudioService.setCustomWinSound(url);
+                    const label = document.getElementById('win-sound-label');
+                    if(label) label.textContent = file.name.length > 20 ? file.name.substring(0, 20) + '...' : file.name;
+                    window.ViewRender.showMessage('成功', '中獎音效已設定！', 'fa-bell', 'text-yellow-400', 'bg-yellow-500/20');
+                }
+                input.value = ''; 
+            },
+            resetWinSound() { window.AudioService.setCustomWinSound(null); const label = document.getElementById('win-sound-label'); if(label) label.textContent = '上傳音效 (MP3/WAV)'; window.ViewRender.showMessage('重置', '已重置為預設音效'); },
+            updateView() { },
+            switchTab(tab) {
+                window.LotteryModel.activeTab = tab;
+                window.ViewRender.renderSidebarList();
+                window.ViewRender.renderManagementList();
+            },
+            togglePresentationMode() {
+                const header = document.querySelector('header');
+                const rope = document.querySelector('.light-rope');
+                const asides = document.querySelectorAll('aside');
+                const main = document.querySelector('main');
+                const centerSection = document.querySelector('section');
+                const exitBtn = document.getElementById('btn-exit-presentation');
+                const cardContainer = document.getElementById('card-container');
+                const drawBtnContainer = document.getElementById('draw-btn-container');
+
+                // Check if currently hidden (checking one is enough)
+                const isPresentation = header.classList.contains('hidden');
+
+                if (!isPresentation) {
+                    // Enter Presentation
+                    header.classList.add('hidden');
+                    rope.classList.add('hidden');
+                    asides.forEach(el => el.classList.add('hidden'));
+                    exitBtn.classList.remove('hidden');
+                    
+                    // Main Container: full screen, no padding
+                    main.classList.remove('max-w-6xl', 'p-6', 'grid-cols-1', 'lg:grid-cols-12', 'gap-6');
+                    main.classList.add('w-full', 'h-screen', 'fixed', 'top-0', 'left-0', 'z-[90]', 'bg-[#165B33]/90', 'flex', 'items-center', 'justify-center', 'overflow-hidden', 'p-0');
+                    
+                    // Center Section: fill parent
+                    centerSection.classList.remove('lg:col-span-6', 'min-h-[600px]', 'lg:min-h-0');
+                    centerSection.classList.add('w-full', 'h-full', 'flex', 'flex-col', 'items-center', 'justify-center');
+
+                    // Scale up card for big screen
+                    cardContainer.classList.add('scale-125');
+                    drawBtnContainer.classList.add('scale-125', 'pb-20');
+
+                } else {
+                    // Exit Presentation
+                    header.classList.remove('hidden');
+                    rope.classList.remove('hidden');
+                    asides.forEach(el => el.classList.remove('hidden'));
+                    exitBtn.classList.add('hidden');
+
+                    // Restore Layout
+                    main.classList.add('max-w-6xl', 'p-6', 'grid-cols-1', 'lg:grid-cols-12', 'gap-6');
+                    main.classList.remove('w-full', 'h-screen', 'fixed', 'top-0', 'left-0', 'z-[90]', 'bg-[#165B33]/90', 'flex', 'items-center', 'justify-center', 'overflow-hidden', 'p-0');
+
+                    // Restore Center Section
+                    centerSection.classList.add('lg:col-span-6', 'min-h-[600px]', 'lg:min-h-0');
+                    centerSection.classList.remove('w-full', 'h-full', 'flex', 'flex-col', 'items-center', 'justify-center');
+
+                    // Restore Scale
+                    cardContainer.classList.remove('scale-125');
+                    drawBtnContainer.classList.remove('scale-125', 'pb-20');
+                }
+            },
+            async setDrawMode(mode) {
+                if(!auth.currentUser) return;
+                await getColl('lottery_settings').doc('config').update({ drawMode: mode });
+            },
+            async setRepeat(val) {
+                if(!auth.currentUser) return;
+                await getColl('lottery_settings').doc('config').update({ repeat: val });
+            },
+            async selectCustomPrize(id) { 
+                if(!auth.currentUser) return;
+                await getColl('lottery_settings').doc('config').update({ selectedPrizeId: id });
+            },
+            getAvailableParticipants() {
+                if (window.LotteryModel.settings.repeat) return window.LotteryModel.participants;
+                const winnerIds = new Set(window.LotteryModel.winners.map(w => w.participantId));
+                return window.LotteryModel.participants.filter(p => !winnerIds.has(p.id));
+            },
+            toggleSettings() {
+                const modal = document.getElementById('modal-settings');
+                if(modal.classList.contains('hidden')) {
+                    const radios = document.getElementsByName('drawMode');
+                    for(const radio of radios) { if(radio.value === window.LotteryModel.settings.drawMode) { radio.checked = true; break; } }
+                    const container = document.getElementById('settings-custom-prize-container');
+                    if(window.LotteryModel.settings.drawMode === 'custom') { container.classList.remove('hidden'); window.ViewRender.renderPrizeSelects(); } else { container.classList.add('hidden'); }
+                    modal.classList.remove('hidden'); modal.classList.add('flex');
+                } else { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+            },
+            toggleParticipantsModal() {
+                const modal = document.getElementById('modal-participants');
+                const content = document.getElementById('modal-participants-content');
+                if(modal.classList.contains('hidden')) {
+                    modal.classList.remove('hidden'); modal.classList.add('flex');
+                    setTimeout(() => { modal.classList.remove('opacity-0'); content.classList.remove('scale-95'); }, 10);
+                    window.ViewRender.renderParticipants();
+                } else {
+                    modal.classList.add('opacity-0'); content.classList.add('scale-95');
+                    setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+                }
+            },
+            togglePrizesModal() { this.openActiveManagement(); }, 
+            openActiveManagement() {
+                const modal = document.getElementById('modal-prizes');
+                const content = document.getElementById('modal-prizes-content');
+                if(modal.classList.contains('hidden')) {
+                    modal.classList.remove('hidden'); modal.classList.add('flex');
+                    setTimeout(() => { modal.classList.remove('opacity-0'); content.classList.remove('scale-95'); }, 10);
+                    window.ViewRender.renderManagementList();
+                } else {
+                    modal.classList.add('opacity-0'); content.classList.add('scale-95');
+                    setTimeout(() => { modal.classList.add('hidden'); modal.classList.remove('flex'); }, 300);
+                }
+            },
+            async addPrizeFromModal() {
+                const nameInput = document.getElementById('new-prize-name');
+                const countInput = document.getElementById('new-prize-count');
+                const name = nameInput.value.trim(); const count = parseInt(countInput.value);
+                if (!name) { this.showError("請輸入名稱"); return; }
+                if (!count || count < 1) { this.showError("數量必須大於 0"); return; }
+                
+                const type = window.LotteryModel.activeTab;
+                const collectionName = type === 'prize' ? 'lottery_prizes' : 'lottery_tasks';
+                await getColl(collectionName).add({ name, count });
+
+                nameInput.value = ''; countInput.value = '1'; nameInput.focus();
+            },
+            async addParticipantFromModal() {
+                const idInput = document.getElementById('new-participant-id'); const nameInput = document.getElementById('new-participant-name'); const ticketsInput = document.getElementById('new-participant-tickets');
+                const displayId = idInput.value.trim(); const name = nameInput.value.trim(); const tickets = parseInt(ticketsInput.value) || 1;
+                if (!displayId) { this.showError("請輸入班級"); return; }
+                if (!name) { this.showError("請輸入姓名"); return; }
+                
+                const exists = window.LotteryModel.participants.some(p => p.displayId === displayId);
+                if(exists) { this.showError("此班級/代號已存在"); return; }
+
+                await getColl('lottery_participants').add({ 
+                    displayId, 
+                    name, 
+                    tickets, 
+                    timestamp: new Date() 
+                });
+                
+                idInput.value = ''; nameInput.value = ''; ticketsInput.value = '1'; idInput.focus();
+            },
+            clearParticipants() { 
+                window.ViewRender.showConfirm("確定要清空所有參與者名單嗎？", async () => { 
+                    const batch = db.batch();
+                    window.LotteryModel.participants.forEach(p => {
+                        batch.delete(getColl('lottery_participants').doc(p.id));
+                    });
+                    await batch.commit();
+                }); 
+            },
+            clearPrizes() {
+                const type = window.LotteryModel.activeTab;
+                const collectionName = type === 'prize' ? 'lottery_prizes' : 'lottery_tasks';
+                window.ViewRender.showConfirm(`確定要清空所有${type === 'prize' ? '獎項' : '任務'}嗎？`, async () => {
+                    const batch = db.batch();
+                    const list = type === 'prize' ? window.LotteryModel.prizes : window.LotteryModel.tasks;
+                    list.forEach(p => {
+                        batch.delete(getColl(collectionName).doc(p.id));
+                    });
+                    await batch.commit();
+                });
+            },
+            exportWinners() {
+                const data = window.LotteryModel.winners.map(w => ({ '類型': w.type==='prize'?'獎品':'任務', '內容': w.prize, '班級': w.participantDisplayId, '姓名': w.participantName, '時間': new Date(w.timestamp?.toDate ? w.timestamp.toDate() : w.time).toLocaleTimeString() }));
+                const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Winners"); XLSX.writeFile(wb, "中獎名單.xlsx");
+            },
+            handleFileUpload(input) {
+                const file = input.files[0]; if(!file) return;
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result); const workbook = XLSX.read(data, {type: 'array'}); const firstSheet = workbook.Sheets[workbook.SheetNames[0]]; const jsonData = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                        const batch = db.batch();
+                        let count = 0;
+                        
+                        jsonData.forEach((row, index) => {
+                            if(index === 0 && (String(row[0]).toLowerCase().includes('id') || row[0] === '學號' || row[0] === '班級')) return; 
+                            let displayId, name, tickets;
+                            if(row.length >= 2) { 
+                                displayId = String(row[0]); name = String(row[1]); tickets = row[2] ? (parseInt(row[2]) || 1) : 1; 
+                            } else if (row.length === 1) { 
+                                displayId = String(index + 100); name = String(row[0]); tickets = 1; 
+                            }
+                            
+                            if (displayId && name) {
+                                const newDocRef = getColl('lottery_participants').doc();
+                                batch.set(newDocRef, { displayId, name, tickets, timestamp: new Date() });
+                                count++;
+                            }
+                        });
+                        
+                        if(count === 0) throw new Error("無有效資料");
+                        await batch.commit();
+                        window.ViewRender.showMessage('匯入成功', `成功匯入 ${count} 筆資料`, 'fa-check', 'text-green-400', 'bg-green-500/20');
+                        this.toggleParticipantsModal(); this.toggleParticipantsModal(); 
+                    } catch (err) { this.showError("檔案格式錯誤或無法讀取"); console.error(err); }
+                }; reader.readAsArrayBuffer(file); input.value = ''; 
+            },
+            handlePrizeFileUpload(input) {
+                const file = input.files[0]; if(!file) return;
+                const reader = new FileReader();
+                reader.onload = async (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result); const workbook = XLSX.read(data, {type: 'array'}); const firstSheet = workbook.Sheets[workbook.SheetNames[0]]; const jsonData = XLSX.utils.sheet_to_json(firstSheet, {header: 1});
+                        const batch = db.batch();
+                        let count = 0;
+                        const collectionName = window.LotteryModel.activeTab === 'prize' ? 'lottery_prizes' : 'lottery_tasks';
+
+                        jsonData.forEach((row, index) => {
+                            if(index === 0 && (String(row[0]).includes('獎項') || String(row[0]).includes('Name'))) return;
+                            const name = row[0] ? String(row[0]).trim() : null; const val = row[1] ? parseInt(row[1]) : 1;
+                            if(name) { 
+                                const newDocRef = getColl(collectionName).doc();
+                                batch.set(newDocRef, { name, count: isNaN(val) ? 1 : val });
+                                count++;
+                            }
+                        });
+                        if(count === 0) throw new Error("無有效資料");
+                        await batch.commit();
+                        window.ViewRender.showMessage('匯入成功', `成功匯入 ${count} 個項目`, 'fa-check', 'text-green-400', 'bg-green-500/20');
+                    } catch (err) { this.showError("檔案格式錯誤"); console.error(err); }
+                }; reader.readAsArrayBuffer(file); input.value = '';
+            },
+            async draw() {
+                if (window.LotteryModel.isDrawing) return;
+                
+                const pool = this.getAvailableParticipants();
+                const item = window.LotteryModel.getNextPrize();
+                
+                if (!item) { this.showError(window.LotteryModel.activeTab === 'prize' ? "沒有剩餘獎項了！" : "沒有剩餘任務了！"); return; }
+                if (pool.length === 0) { this.showError("沒有可抽獎的參與者了！"); return; }
+                
+                const task = window.LotteryModel.getRandomTask(); 
+
+                window.LotteryModel.isDrawing = true;
+                window.ViewRender.resetCard();
+                document.querySelector('.winner-card').classList.add('animate-spin-y');
+                const santa = document.getElementById('flying-santa'); if(santa) { santa.classList.remove('hidden'); santa.classList.add('animate-santa-orbit'); }
+                const cardText = document.getElementById('card-text');
+                const shuffleInterval = setInterval(() => { const randomIdx = Math.floor(Math.random() * pool.length); cardText.textContent = pool[randomIdx].name; }, 80); 
+                const btn = document.getElementById('btn-draw'); btn.disabled = true; btn.classList.add('opacity-50');
+                
+                try { window.AudioService.playDrumRoll(); } catch(e) { console.error("Audio fail", e); }
+                
+                let totalTickets = 0; pool.forEach(p => { totalTickets += (p.tickets || 1); });
+                let randomTicket = Math.floor(Math.random() * totalTickets);
+                let winner = null; let currentSum = 0;
+                for (let p of pool) { currentSum += (p.tickets || 1); if (randomTicket < currentSum) { winner = p; break; } }
+                if (!winner) winner = pool[pool.length - 1];
+
+                const finishDraw = async () => {
+                    clearInterval(shuffleInterval);
+                    
+                    try {
+                        await getColl('lottery_winners').add({
+                            prize: item.name,
+                            task: task.name,
+                            type: window.LotteryModel.activeTab,
+                            participantId: winner.id,
+                            participantName: winner.name,
+                            participantDisplayId: winner.displayId || winner.id,
+                            timestamp: new Date()
+                        });
+                    } catch(e) {
+                        console.error("DB Error", e);
+                        this.showError("寫入資料庫失敗，請重試");
+                        window.LotteryModel.isDrawing = false;
+                        return;
+                    }
+
+                    this.revealWinner(winner, item, task);
+                };
+
+                const safetyTimer = setTimeout(() => { if(window.LotteryModel.isDrawing) finishDraw(); }, window.LotteryModel.settings.duration * 1000 + 2000);
+                setTimeout(() => { clearTimeout(safetyTimer); finishDraw(); }, window.LotteryModel.settings.duration * 1000);
+            },
+            revealWinner(winner, item, task) {
+                document.querySelector('.winner-card').classList.remove('animate-spin-y');
+                const santa = document.getElementById('flying-santa'); if(santa) { santa.classList.add('hidden'); santa.classList.remove('animate-santa-orbit'); }
+                document.getElementById('card-text').textContent = winner.name;
+                setTimeout(() => { document.getElementById('card-text').textContent = "點擊抽獎"; }, 1000); 
+                document.getElementById('winner-name').textContent = winner.name;
+                document.getElementById('winner-id').textContent = winner.displayId || winner.id;
+                document.getElementById('card-prize-name').textContent = item.name;
+                document.getElementById('card-task-name').textContent = task.name; 
+                
+                window.LotteryModel.isDrawing = false;
+                setTimeout(() => {
+                    const card = document.querySelector('.winner-card'); card.classList.add('is-flipped');
+                    try { window.AudioService.playWin(); } catch(e){}
+                    if(window.LotteryModel.settings.confetti) {
+                        const count = 200; const defaults = { origin: { y: 0.7 } };
+                        function fire(particleRatio, opts) { confetti(Object.assign({}, defaults, opts, { particleCount: Math.floor(count * particleRatio) })); }
+                        fire(0.25, { spread: 26, startVelocity: 55, colors: ['#D42426', '#F8B229'] });
+                        fire(0.2, { spread: 60, colors: ['#165B33', '#FFFFFF'] });
+                        fire(0.35, { spread: 100, decay: 0.91, scalar: 0.8, colors: ['#D42426', '#F8B229', '#165B33'] });
+                    }
+                }, 50); 
+            },
+            showError(msg) { window.ViewRender.showMessage('提示', msg, 'fa-exclamation', 'text-red-500', 'bg-red-500/20'); },
+            closeConfirm(confirmed) { window.ViewRender.closeConfirm(confirmed); },
+            closeAlert() { window.ViewRender.closeAlert(); }
+        };
+
+        window.app = {
+            deleteItem: async (type, id) => { 
+                window.ViewRender.showConfirm('確定要刪除嗎？', async () => { 
+                    const collectionName = type === 'prize' ? 'lottery_prizes' : 'lottery_tasks';
+                    await getColl(collectionName).doc(id).delete();
+                }); 
+            },
+            updateItem: async (type, id, name, count) => { 
+                const collectionName = type === 'prize' ? 'lottery_prizes' : 'lottery_tasks';
+                const updates = {};
+                if (name !== null) updates.name = name;
+                if (count !== null) updates.count = parseInt(count);
+                await getColl(collectionName).doc(id).update(updates);
+            },
+            deleteParticipant: async (id) => { 
+                window.ViewRender.showConfirm('確定要移除這位參與者嗎？', async () => { 
+                    await getColl('lottery_participants').doc(id).delete();
+                }); 
+            },
+            updateParticipant: async (id, _, name, tickets) => { 
+                const updates = {};
+                if (name !== null) updates.name = name;
+                if (tickets !== null) updates.tickets = parseInt(tickets);
+                await getColl('lottery_participants').doc(id).update(updates);
+            },
+            removeWinner: async (id) => { 
+                window.ViewRender.showConfirm('確定要移除這位中獎者嗎？\n移除後該名額將會自動釋出。', async () => { 
+                     await getColl('lottery_winners').doc(id).delete();
+                }); 
+            }
+        };
+
+        window.AppController.init();
+    </script>
+</body>
+</html>
